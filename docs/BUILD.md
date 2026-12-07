@@ -23,3 +23,7 @@ Next: inspect workflow triggers/secrets; isolate build-only manual CI and upstre
 - Manual artifact-only workflow with read-only contents, checkout credentials not persisted, single flavor. Inherited workflows archived on this branch; main retains upstream workflows, do not run upstream release automation. Select develop/build in build-artifacts.yml manual run. No public release.
 - ImageFS SHA verified on cache hits and downloads; final APK checked for ZIP integrity, signature, package/label, alignment and SHA-256. JavaSteam pinned to 433f2ad15c36d5e690a4fe77401ec3f6b960641e; install app NDK 29 explicitly in addition to NDK 26. Other dependencies remain to audit.
 - No runtime changes. Build and device testing pending. Do not merge until baseline succeeds.
+
+## Baseline result — 2026-12-07
+
+[Run 47891567142](https://github.com/Lord-Drakin/Nexus/actions/runs/47891567142) completed successfully for `5af77785698ab55d01e1f39aa4e7bfb4a1377cca`. CI verified ImageFS SHA-256, APK package/label, alignment, ZIP integrity and signature. Artifact 16094217402, archive size 601608669 bytes, archive digest `sha256:a3a8b2964a520e72ba08f9583f0abcc3575e9d71d493225a4f0b494b6447d182` (not APK hash). Signing was ephemeral; persistent signing is pending. User reports setup smoke checks completed except game execution; no device logs inspected. Runtime and performance validation remain pending.

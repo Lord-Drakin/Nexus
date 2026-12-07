@@ -11,3 +11,10 @@ Suggested progression: classic DOOM/POSTAL, The Witcher Enhanced Edition, Veneti
 | Not tested | — | — | — | — | Pending baseline |
 
 No measured performance gains yet.
+
+## Baseline #1 — initial smoke test (2026-12-07)
+
+- Source: `5af77785698ab55d01e1f39aa4e7bfb4a1377cca`; [CI run](https://github.com/Lord-Drakin/Nexus/actions/runs/47891567142) succeeded.
+- Target-device installation/setup: user reports completing the requested checks except launching a game (self-reported, no logs independently inspected).
+- Game launch and performance: not tested; deliberately deferred. No FPS, memory, stability or ISA compatibility result can be inferred.
+- APK signed with an ephemeral test key; persistent signing remains pending. Preserve game/save data before changing signing identity.
