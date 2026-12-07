@@ -40,17 +40,18 @@ tasks.register("downloadImageFS") {
             println("ImageFS was not present, downloading...\n")
             new URL(imageFSURL).withInputStream { i -> imageFS.withOutputStream { it << i } }
 
-            def digest = java.security.MessageDigest.getInstance("SHA-256")
-            imageFS.eachByte(1024 * 1024) { buf, len -> digest.update(buf, 0, len) }
-            def actual = digest.digest().encodeHex().toString()
-            if (actual != imageFSSha256) {
-                imageFS.delete()
-                throw new GradleException(
-                    "imagefs.tar.zst checksum mismatch\n  expected ${imageFSSha256}\n  actual   ${actual}\n" +
-                    "Deleted the download. Either the release asset changed or the transfer was truncated.")
-            }
-            println("ImageFS checksum OK (${actual})\n")
         }
+        // Check restored cache as well as fresh downloads.
+        def digest = java.security.MessageDigest.getInstance("SHA-256")
+        imageFS.eachByte(1024 * 1024) { buf, len -> digest.update(buf, 0, len) }
+        def actual = digest.digest().encodeHex().toString()
+        if (actual != imageFSSha256) {
+            imageFS.delete()
+            throw new GradleException(
+                "imagefs.tar.zst checksum mismatch\n  expected ${imageFSSha256}\n  actual   ${actual}\n" +
+                "Deleted the download. Either the release asset changed or the transfer was truncated.")
+        }
+        println("ImageFS checksum OK (${actual})\n")
     }
 }
 
@@ -103,35 +104,13 @@ android {
         freeCompilerArgs += ['-Xskip-metadata-version-check']
     }
 
-    signingConfigs {
-        // AOSP testkey (android@android.com, SHA-256 A4:0D:A8:0A:59:D1:70:CA…). A fixed,
-        // publicly-known key so every build shares ONE signature — new releases/updates
-        // install over a previously installed version instead of forcing an uninstall.
-        // Signed with v1 (JAR) + v2 + v3 for broadest installer/OS compatibility.
-        // Since 2026-12 CI (.github/workflows/_build.yml) re-signs every APK with the Bannerlator
-        // key (CN=Bannerlator, O=The412Banner) plus keystore/bannerlator.lineage, the hand-over from
-        // this test key (Android 9+): test-key installs update without uninstalling, and test-key-only
-        // APKs (like a local build of this config) can no longer update an install of a CI build.
-        testkey {
-            storeFile file("${rootDir}/keystore/testkey.p12")
-            storeType "PKCS12"
-            storePassword "android"
-            keyAlias "testkey"
-            keyPassword "android"
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-        }
-    }
-
+    // Release is unsigned until Nexus CI signs it; debug uses the local debug key.
     buildTypes {
         debug {
             minifyEnabled false
-            signingConfig signingConfigs.testkey
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.testkey
             // Several animated-background frames (ab_*, ab_gear_*, ab_quilt_*) and the
             // ic_stat_ab_gear notification icon are GIFs with a .png extension. Release
             // enables PNG crunching by default and AAPT2 rejects them ("file failed to
@@ -152,23 +131,8 @@ android {
     productFlavors {
         standard {
             dimension "version"
-            applicationId "com.winlator.banner"
-            resValue "string", "app_name", "Bannerlator Bionic"
-        }
-        ludashi {
-            dimension "version"
-            applicationId "com.ludashi.benchmark"
-            resValue "string", "app_name", "Bannerlator Bionic Ludashi"
-        }
-        pubg {
-            dimension "version"
-            applicationId "com.tencent.ig"
-            resValue "string", "app_name", "Bannerlator Bionic PuBG"
-        }
-        antutu {
-            dimension "version"
-            applicationId "com.antutu.ABenchMark"
-            resValue "string", "app_name", "Bannerlator Bionic AnTuTu"
+            applicationId "com.nexus.emu"
+            resValue "string", "app_name", "Nexus"
         }
     }
 

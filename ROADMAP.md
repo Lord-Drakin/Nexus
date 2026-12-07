@@ -14,3 +14,5 @@
 
 ## Log
 2026-12-07: Nexus fork baseline cf0ec0d4f9cc94d3735ad7c9c30c55c0e7977cd0. Documentation and initial CI inspection only. No runtime patches, build or hardware tests yet.
+
+2026-12-07: Stage 1 develop/build: independent package, updater, artifact-only CI, signing, ImageFS verification and JavaSteam pin prepared. Build/device results pending. No motor changes.

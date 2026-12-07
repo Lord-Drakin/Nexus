@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object UpdateManager {
     private const val TAG = "BL_UPDATE"
-    private const val REPO = "The412Banner/Bannerlator"
+    private const val REPO = "Lord-Drakin/Nexus"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
     // The manifests live on the orphan `manifest` branch, served raw: reading them there counts
     // nothing (the release-asset URL below bumped update.json's download_count on every check,
@@ -157,7 +157,7 @@ object UpdateManager {
     private fun prefs(ctx: Context) = PreferenceManager.getDefaultSharedPreferences(ctx)
 
     // ── Preferences ──────────────────────────────────────────────────────
-    fun isNotifyEnabled(ctx: Context) = prefs(ctx).getBoolean(PREF_NOTIFY, true)
+    fun isNotifyEnabled(ctx: Context) = prefs(ctx).getBoolean(PREF_NOTIFY, false)
     fun setNotifyEnabled(ctx: Context, enabled: Boolean) =
         prefs(ctx).edit().putBoolean(PREF_NOTIFY, enabled).apply()
 

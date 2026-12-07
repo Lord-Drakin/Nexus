@@ -1,26 +1,4 @@
-name: _build (reusable matrix build)
-
-# MATRIX build (drafted 2026-07-12): each flavor (standard/ludashi/pubg/antutu) builds in
-# its OWN parallel job. Because each runner now packages exactly ONE ~588MB APK, the
-# OOM that forced `--no-parallel --max-workers=1` in the old single-job build is gone
-# — each job uses full workers. Wall-clock ≈ one flavor's build (~5-7min) instead of
-# ~11m41s for three sequential. Build minutes rise (3× setup/checkout) but the repo is
-# public so minutes are free → optimise purely for turnaround.
-#
-# Caching (unchanged from the single-job version, shared across the 3 matrix jobs):
-#   - JDK: setup-java preinstalled toolchain
-#   - Gradle deps + build cache via gradle/actions/setup-gradle (build cache now
-#     actually active via org.gradle.caching=true in gradle.properties)
-#   - NDK, bannerin and bl-steam Rust caches: restored on every ref, SAVED ONLY ON MAIN
-#     (branches can read main's entries anyway; per-branch copies only filled the 10 GB limit);
-#     JavaSteam JARs cached (key = upstream commit);
-#     LSFG .so cached (key = source hash);
-#     libblsteam.so and the Linux runtime assets (assets/linuxfs) cached by source hash, saved only on main
-#   All three cache keys are SHARED across the matrix. First run after a key change:
-#   the 3 jobs miss concurrently and each rebuilds in parallel (fine — free minutes;
-#   actions/cache dedupes the save, first writer wins, others log a harmless skip).
-#   Every cache is guarded so a MISS still does the real work; keys self-invalidate on
-#   their real input, so each build stays identical to a from-scratch build.
+name: Nexus reusable baseline build
 
 on:
   workflow_call:
@@ -30,17 +8,9 @@ on:
         required: true
         type: string
     secrets:
-      # Samsung Galaxy Performance SDK jar (base64), optional. Supplied only by callers that
-      # opt in (test builds). When absent the build proceeds without it and the Galaxy
-      # Performance feature stays dormant. The proprietary jar is NEVER committed to the repo.
-      GALAXY_PERF_SDK_JAR_B64:
+      NEXUS_KEYSTORE_B64:
         required: false
-      # The Bannerlator release key (PKCS12, base64) and its password. With them every APK is re-signed:
-      # AOSP test key + Bannerlator key + keystore/bannerlator.lineage (key rotation from Android 9 / API 28),
-      # so test-key installs update without uninstalling. Without them (forks) the APK stays test-key signed.
-      BANNERLATOR_KEYSTORE_B64:
-        required: false
-      BANNERLATOR_KEYSTORE_PASSWORD:
+      NEXUS_KEYSTORE_PASSWORD:
         required: false
 
 permissions:
@@ -62,9 +32,6 @@ jobs:
       matrix:
         flavor:
           - { id: standard, task: assembleStandardRelease }
-          - { id: ludashi,  task: assembleLudashiRelease  }
-          - { id: pubg,     task: assemblePubgRelease     }
-          - { id: antutu,   task: assembleAntutuRelease   }
 
     name: build (${{ matrix.flavor.id }})
 
@@ -73,6 +40,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         submodules: recursive
+        persist-credentials: false
         fetch-depth: 1          # was 20 — the version step only needs HEAD
 
     - name: Set up JDK 17 (preinstalled toolchain, no apt)
@@ -87,8 +55,7 @@ jobs:
     - name: Resolve JavaSteam upstream commit (for cache key)
       id: jsref
       run: |
-        SHA=$(git ls-remote https://github.com/joshuatam/JavaSteam gamenative-latest 2>/dev/null | head -1 | cut -f1)
-        [ -z "$SHA" ] && SHA="unknown"
+        SHA=433f2ad15c36d5e690a4fe77401ec3f6b960641e
         echo "sha=$SHA" >> "$GITHUB_OUTPUT"
         echo "JavaSteam gamenative-latest = $SHA"
 
@@ -102,8 +69,12 @@ jobs:
     - name: Build JavaSteam and copy JARs to app/libs/steam
       if: steps.cache-javasteam.outputs.cache-hit != 'true'
       run: |
-        git clone --depth 1 -b gamenative-latest https://github.com/joshuatam/JavaSteam javasteam_src
+        git init javasteam_src
         cd javasteam_src
+        git remote add origin https://github.com/joshuatam/JavaSteam
+        git fetch --depth 1 origin 433f2ad15c36d5e690a4fe77401ec3f6b960641e
+        git checkout --detach FETCH_HEAD
+        test "$(git rev-parse HEAD)" = 433f2ad15c36d5e690a4fe77401ec3f6b960641e
 
         HW_FILE=$(find . -name "HardwareUtils.java" 2>/dev/null | head -1)
         if [ -n "$HW_FILE" ]; then
@@ -196,6 +167,7 @@ jobs:
         mkdir -p "$SDK_ROOT"
         MISSING=""
         [ -f "$SDK_ROOT/ndk/26.1.10909125/source.properties" ] || MISSING="$MISSING ndk;26.1.10909125"
+        [ -f "$SDK_ROOT/ndk/29.0.14206865/source.properties" ] || MISSING="$MISSING ndk;29.0.14206865"
         [ -x "$SDK_ROOT/cmake/3.22.1/bin/cmake" ] || MISSING="$MISSING cmake;3.22.1"
         if [ -n "$MISSING" ]; then
           if [ ! -f "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -771,21 +743,6 @@ jobs:
         grep -q 'Type: VERSIONINFO (ID 16)' <<<"$RES"
         ls -l app/src/main/assets/xbox/bxsaveup.exe
 
-    - name: Restore Galaxy Performance SDK jar (optional, from secret)
-      # Decodes the proprietary Samsung jar from the encrypted secret into the git-ignored
-      # drop-point so app/build.gradle bundles it. No secret => no jar => feature dormant.
-      # The secret value is piped, never echoed, so it cannot leak into the log.
-      env:
-        GALAXY_JAR_B64: ${{ secrets.GALAXY_PERF_SDK_JAR_B64 }}
-      run: |
-        if [ -n "$GALAXY_JAR_B64" ]; then
-          mkdir -p app/libs/GalaxyPerf
-          printf '%s' "$GALAXY_JAR_B64" | base64 -d > app/libs/GalaxyPerf/perfsdk-v1.0.0.jar
-          echo "Galaxy Performance SDK restored: $(wc -c < app/libs/GalaxyPerf/perfsdk-v1.0.0.jar) bytes"
-        else
-          echo "No Galaxy SDK secret set — building without it (Galaxy feature dormant)."
-        fi
-
     - name: Build with Gradle
       # ONE flavor per job → only one ~588MB APK packages here, so the old
       # `--no-parallel --max-workers=1` OOM-guard is dropped; full workers now.
@@ -823,45 +780,46 @@ jobs:
         echo "VERSION=$(grep versionName app/build.gradle | head -1 | cut -d '"' -f 2)" >> $GITHUB_ENV
         echo "BUILD_DATE=$(date +'%Y%m%d')" >> $GITHUB_ENV
 
-    - name: Rename APK
-      run: |
-        N="${{ inputs.release_number }}"
-        F="${{ matrix.flavor.id }}"
-        mv app/build/outputs/apk/${F}/release/app-${F}-release.apk \
-           app/build/outputs/apk/${F}/release/Bannerlator-${N}-${F}.apk
-
-    - name: Sign with the Bannerlator key (handoff from the AOSP test key)
+    - name: Sign and verify Nexus baseline APK
       env:
-        KS_B64: ${{ secrets.BANNERLATOR_KEYSTORE_B64 }}
-        KS_PASS: ${{ secrets.BANNERLATOR_KEYSTORE_PASSWORD }}
+        KS_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
+        KS_PASS: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
       run: |
         set -euo pipefail
-        APK="app/build/outputs/apk/${{ matrix.flavor.id }}/release/Bannerlator-${{ inputs.release_number }}-${{ matrix.flavor.id }}.apk"
-        if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
-          echo "::warning::BANNERLATOR_KEYSTORE_* not set: the APK stays signed with the AOSP test key only"; exit 0
+        BT="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+        SRC=app/build/outputs/apk/standard/release/app-standard-release-unsigned.apk
+        test -s "$SRC"
+        mkdir -p nexus-artifacts
+        OUT="nexus-artifacts/Nexus-baseline-${GITHUB_SHA:0:12}.apk"
+        KS="$RUNNER_TEMP/nexus.p12"
+        trap 'rm -f "$KS" "$RUNNER_TEMP/nexus-aligned.apk"' EXIT
+        if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+          printf '%s' "$KS_B64" | base64 -d > "$KS"
+          echo "Signing mode: persistent Nexus key" | tee nexus-artifacts/signing.txt
+        elif [ -z "$KS_B64" ] && [ -z "$KS_PASS" ]; then
+          KS_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$KS_PASS"
+          export KS_PASS
+          keytool -genkeypair -storetype PKCS12 -keystore "$KS" -storepass:env KS_PASS -keypass:env KS_PASS -alias nexus -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Nexus Ephemeral Baseline"
+          echo "Signing mode: ephemeral test key; cannot upgrade across runs; do not distribute" | tee nexus-artifacts/signing.txt
+        else
+          echo "::error::Configure both Nexus signing secrets or neither"; exit 1
         fi
-        BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-        ALIGNED_BEFORE=0; "$BT/zipalign" -c -P 16 4 "$APK" >/dev/null 2>&1 && ALIGNED_BEFORE=1
-        printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/bl.p12"
-        "$BT/apksigner" sign \
-          --ks keystore/testkey.p12 --ks-key-alias testkey --ks-pass pass:android \
-          --next-signer --ks "$RUNNER_TEMP/bl.p12" --ks-key-alias bannerlator --ks-pass env:KS_PASS \
-          --lineage keystore/bannerlator.lineage --rotation-min-sdk-version 28 \
-          --in "$APK" --out "$APK.signed"
-        rm -f "$RUNNER_TEMP/bl.p12"
-        mv "$APK.signed" "$APK"
-        if [ "$ALIGNED_BEFORE" = 1 ]; then "$BT/zipalign" -c -P 16 4 "$APK" >/dev/null || { echo "::error::re-signing broke the alignment"; exit 1; }; fi
-        "$BT/zipalign" -c 4 "$APK" >/dev/null || { echo "::error::APK not 4-byte aligned after signing"; exit 1; }
-        V="$("$BT/apksigner" verify -v --print-certs "$APK")"
-        grep -E "Verified using v[23] |Signer #1 certificate DN|V3.0 Signer: certificate (DN|SHA-256)" <<<"$V"
-        grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' <<<"$V"
-        grep -qi 'V3.0 Signer: certificate SHA-256 digest: 163f18d19a9d747b81f2de64a28c6362e1bae7e7f3ec0c58cb2d9d01eea67d30' <<<"$V" \
-          || { echo "::error::v3 signer is not the Bannerlator key"; exit 1; }
+        "$BT/zipalign" -f -P 16 4 "$SRC" "$RUNNER_TEMP/nexus-aligned.apk"
+        "$BT/apksigner" sign --ks "$KS" --ks-type PKCS12 --ks-key-alias nexus --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$OUT" "$RUNNER_TEMP/nexus-aligned.apk"
+        "$BT/apksigner" verify --verbose --print-certs "$OUT" | tee nexus-artifacts/certificate.txt
+        "$BT/zipalign" -c -P 16 4 "$OUT"
+        "$BT/aapt" dump badging "$OUT" > nexus-artifacts/badging.txt
+        grep -q "^package: name='com.nexus.emu'" nexus-artifacts/badging.txt
+        grep -q "^application-label:'Nexus'" nexus-artifacts/badging.txt
+        unzip -tq "$OUT"
+        (cd nexus-artifacts && sha256sum *.apk > SHA256SUMS)
+        printf '%s\n' "$GITHUB_SHA" > nexus-artifacts/source-commit.txt
 
-    - name: Upload ${{ matrix.flavor.id }} APK artifact
+    - name: Upload Nexus baseline APK and verification
       uses: actions/upload-artifact@v4
       with:
-        name: Bannerlator-${{ inputs.release_number }}-${{ matrix.flavor.id }}
-        path: app/build/outputs/apk/${{ matrix.flavor.id }}/release/Bannerlator-${{ inputs.release_number }}-${{ matrix.flavor.id }}.apk
+        name: Nexus-baseline-${{ github.sha }}
+        path: nexus-artifacts/
         if-no-files-found: error
         retention-days: 7

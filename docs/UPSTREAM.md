@@ -22,3 +22,5 @@ Application baseline: [The412Banner/Bannerlator](https://github.com/The412Banner
 ImageFS from app/build.gradle: base-assets-v1/imagefs.tar.zst, SHA-256 `7838756e6a05c91afff68f4bf12aa2780f815877753f8dd354e203e99b9caf8a`.
 
 Candidate/reference entries are not adopted or independently validated. Before importing, record URL, exact commit, license, patch series, toolchain, build command, artifact hash and validation. Do not copy Linux/glibc binaries into Bionic without ABI verification. Steam Frame and LSE-Emu are excluded from active work; reconsider instruction trapping only for necessary non-rebuildable Bionic binaries.
+
+Stage 1: [JavaSteam](https://github.com/joshuatam/JavaSteam) gamenative-latest observed at `433f2ad15c36d5e690a4fe77401ec3f6b960641e`; CI checkout pinned. Other dependencies still require audit.
